@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#090b22">
+  <meta name="description" content="A galaxy typing game for English irregular verbs, regular verbs, participles, and passages.">
+  <title>Verbverse — Type. Fire. Learn.</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=2">
+</head>
+<body>
+  <div class="site-shell">
+    <header class="topbar">
+      <a class="brand" href="#home" aria-label="Verbverse home"><span class="brand-icon" aria-hidden="true">✦</span><span>VERB<span class="brand-accent">VERSE</span><small>ENGLISH TYPING ARCADE</small></span></a>
+      <div class="topbar-right"><span class="online-dot" aria-hidden="true"></span><span>MISSION CONTROL ONLINE</span><button id="soundButton" class="icon-button" type="button" aria-label="Enable sound" title="Toggle sound">♪ <span>OFF</span></button></div>
+    </header>
+
+    <main id="home">
+      <div class="mode-bar" role="tablist" aria-label="Game mode">
+        <button id="arcadeTab" class="mode-tab active" type="button" role="tab" aria-selected="true" aria-controls="arcadeMode"><span class="tab-symbol">🚀</span><span><strong>GALAXY DEFENDER</strong><small>Type to shoot alien ships</small></span></button>
+        <button id="typingTab" class="mode-tab" type="button" role="tab" aria-selected="false" aria-controls="typingMode"><span class="tab-symbol">⌨</span><span><strong>TYPING SPRINT</strong><small>Race through verbs &amp; texts</small></span></button>
+      </div>
+
+      <div class="content-grid">
+        <div class="primary-column">
+          <section id="arcadeMode" class="panel game-panel" role="tabpanel" aria-labelledby="arcadeTab">
+            <div class="controls-row"><label for="difficultySelect">DIFFICULTY</label><select id="difficultySelect"><option value="cadet">Cadet</option><option value="pilot" selected>Pilot</option><option value="ace">Ace</option></select><label for="wordSetSelect">VERB SET</label><select id="wordSetSelect"><option value="mixed">All verbs</option><option value="irregular">Irregular</option><option value="regular">Regular</option><option value="participle">Participles</option></select></div>
+            <div class="hud" aria-live="polite"><div><small>SCORE</small><strong id="scoreValue">0000</strong></div><div><small>STREAK</small><strong id="streakValue">0 <span>×</span></strong></div><div><small>HULL</small><strong id="hullValue" class="hull-hearts">♥ ♥ ♥</strong></div><div class="hud-status"><span class="status-light"></span><span id="gameStatus">READY TO LAUNCH</span></div></div>
+            <div id="spaceArena" class="space-arena" aria-label="Typing game arena">
+              <div class="arena-grid" aria-hidden="true"></div><div class="planet planet-left" aria-hidden="true"></div><div class="planet planet-right" aria-hidden="true"></div><div class="stars stars-one" aria-hidden="true"></div><div class="stars stars-two" aria-hidden="true"></div><div id="shipsLayer" class="ships-layer"></div><div id="beamLayer" class="beam-layer" aria-hidden="true"></div>
+              <div class="arena-topline"><span>SECTOR 07 // VERB NEBULA</span><span>● ● ●</span></div>
+              <div class="player-ship" aria-hidden="true"><div class="ship-wing left"></div><div class="ship-core"><span>✦</span></div><div class="ship-wing right"></div><div class="ship-flame"></div></div>
+              <div id="arenaOverlay" class="arena-overlay"><span class="overlay-icon" aria-hidden="true">🚀</span><div class="overlay-kicker">YOUR MISSION AWAITS</div><h2>Ready, space cadet?</h2><p>Type the word on any alien ship to fire automatically.</p><button id="startButton" class="button button-primary" type="button">START MISSION</button></div>
+            </div>
+            <div class="type-console"><label class="sr-only" for="shootInput">Type to target</label><div class="input-wrap"><input id="shootInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type a ship's word..." aria-describedby="arcadeHint"></div><small id="arcadeHint">Complete a word to fire · Missed ships damage your hull</small></div>
+          </section>
+
+          <section id="typingMode" class="panel typing-panel" role="tabpanel" aria-labelledby="typingTab" hidden>
+            <div class="controls-row"><label for="sprintSetSelect">PRACTICE</label><select id="sprintSetSelect"><option value="irregular">Irregular verbs</option><option value="regular">Regular verbs</option><option value="mixed">Mixed verbs</option><option value="passage">English texts</option></select><label for="durationSelect">TIME</label><select id="durationSelect"><option value="30">30 seconds</option><option value="60" selected>60 seconds</option><option value="120">2 minutes</option></select><button id="restartSprintButton" class="text-button" type="button">↻ RESET</button></div>
+            <div class="sprint-stats"><div><small>TIME LEFT</small><strong id="timeValue">01:00</strong></div><div><small>SPEED</small><strong><span id="wpmValue">0</span> <em>WPM</em></strong></div><div><small>ACCURACY</small><strong><span id="accuracyValue">100</span><em>%</em></strong></div><div><small>PROGRESS</small><strong id="progressValue">0%</strong></div></div>
+            <div id="sprintStage" class="sprint-stage"><div class="stage-top"><span><span class="status-light"></span> <span id="sprintStatus">READY TO TYPE</span></span><span id="passageNumber">DRILL 01</span></div><div id="promptText" class="prompt-text" aria-label="Text to type"></div><label class="sr-only" for="sprintInput">Type the text shown above</label><input id="sprintInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Start typing here…" aria-describedby="sprintFeedback"><div class="sprint-stage-bottom"><span>ONE SPACE BETWEEN WORDS</span><span id="sprintFeedback" aria-live="polite">Your timer begins on the first keystroke.</span></div>
+              <div id="sprintResult" class="result-panel" hidden><div class="result-badge">MISSION COMPLETE</div><h2>Nice flying, pilot.</h2><p id="resultSummary"></p><button id="againButton" class="button button-primary" type="button">TRY AGAIN</button></div>
+            </div>
+          </section>
+        </div>
+
+        <aside class="learning-column">
+          <section id="decoder" class="panel intel-panel" aria-labelledby="decoderTitle">
+            <div class="intel-heading"><span class="intel-icon" aria-hidden="true">✧</span><h2 id="decoderTitle">Verb Decoder</h2><button id="decoderToggle" type="button" class="icon-button decoder-toggle" aria-expanded="false" aria-controls="verbCard">Show details</button></div>
+            <div id="verbCard" class="verb-card">
+              <div class="verb-card-top"><span id="verbType" class="verb-tag">IRREGULAR VERB</span><span class="card-sparkle" aria-hidden="true">✦</span></div>
+              <div class="verb-word" id="verbWord">go</div>
+              <div class="form-list"><div><span>BASE FORM</span><strong id="baseForm">go</strong></div><div><span>PAST SIMPLE</span><strong id="pastForm">went</strong></div><div><span>PAST PARTICIPLE</span><strong id="participleForm">gone</strong></div></div>
+              <div class="meaning-block"><small>MEANING</small><p id="verbMeaning">To move from one place to another.</p></div>
+              <div class="example-block"><small>IN A SENTENCE</small><p id="verbExample">“We went to the observatory last night.”</p></div>
+            </div>
+          </section>
+        </aside>
+      </div>
+    </main>
+  </div>
+  <script src="script.js?v=2"></script>
+</body>
+</html>
