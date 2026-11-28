@@ -84,6 +84,90 @@ const settings = {
   pilot: {speed:8.2, interval:2100, max:5},
   ace: {speed:11.2, interval:1600, max:6}
 };
+
+const levels = [
+  {name:"Cadet", goal:0},
+  {name:"Pilot", goal:15},
+  {name:"Navigator", goal:40},
+  {name:"Commander", goal:75},
+  {name:"Ace", goal:120}
+];
+const progressKey = "galactictype.correctWords.v1";
+let storageAvailable = true;
+let correctWords = readSavedProgress();
+
+function readSavedProgress() {
+  try {
+    const saved = Number(localStorage.getItem(progressKey));
+    return Number.isSafeInteger(saved) && saved >= 0 ? saved : 0;
+  } catch {
+    storageAvailable = false;
+    return 0;
+  }
+}
+
+function levelIndex(words) {
+  return levels.findLastIndex(level => words >= level.goal);
+}
+
+function recordCorrectWords(count) {
+  if (!count) return;
+  const previousLevel = levelIndex(correctWords);
+  correctWords = Math.max(correctWords, readSavedProgress()) + count;
+  try {
+    localStorage.setItem(progressKey, String(correctWords));
+    storageAvailable = true;
+  } catch {
+    storageAvailable = false;
+  }
+  renderProgress();
+  const newLevel = levelIndex(correctWords);
+  if (newLevel > previousLevel) {
+    $("levelAnnouncement").textContent = `Level ${newLevel + 1} reached: ${levels[newLevel].name}.`;
+  }
+}
+
+function renderProgress() {
+  const index = levelIndex(correctWords);
+  const current = levels[index];
+  const next = levels[index + 1];
+  const label = `Level ${index + 1} · ${current.name}`;
+  $("levelTabSummary").textContent = label;
+  if ($("levelsMode").hidden) return;
+
+  $("currentLevel").textContent = label;
+  $("correctWordTotal").textContent = String(correctWords);
+  const bar = $("levelProgress");
+  bar.max = next ? next.goal - current.goal : 1;
+  bar.value = next ? correctWords - current.goal : 1;
+  bar.setAttribute("aria-label", next ? "Progress toward the next level" : "All levels reached");
+  const remaining = next ? next.goal - correctWords : 0;
+  $("nextLevelGoal").textContent = next
+    ? `${remaining} ${remaining === 1 ? "word" : "words"} to Level ${index + 2}.`
+    : "You reached the highest level.";
+  $("progressStorageNote").textContent = storageAvailable
+    ? "Progress is saved in this browser."
+    : "Progress stays in this session because browser storage is unavailable.";
+
+  $("levelList").replaceChildren(...levels.map((level, i) => {
+    const item = document.createElement("li");
+    const title = document.createElement("strong");
+    const goal = document.createElement("span");
+    title.textContent = `${i + 1} · ${level.name}`;
+    goal.textContent = i === index ? "Current level" : i < index ? "Completed" : `${level.goal} correct words`;
+    if (i === index) item.setAttribute("aria-current", "step");
+    item.append(title, goal);
+    return item;
+  }));
+}
+
+window.addEventListener("storage", event => {
+  if (event.key !== progressKey && event.key !== null) return;
+  if (!storageAvailable) return;
+  correctWords = readSavedProgress();
+  renderProgress();
+});
+
 let audioEnabled = false;
 let audioContext;
 function sound(frequency=600, duration=.09, wave="sine") {
@@ -102,6 +186,49 @@ function sound(frequency=600, duration=.09, wave="sine") {
   } catch (_) { /* Audio is optional. */ }
 }
 
+const speech = typeof window.SpeechSynthesisUtterance === "function" ? window.speechSynthesis : null;
+let voiceEnabled = Boolean(speech);
+const voiceButton = $("voiceButton");
+
+function speakWord(word) {
+  if (!voiceEnabled) return;
+  const utterance = new SpeechSynthesisUtterance(word);
+  const voices = speech.getVoices().filter(voice => /^en(?:-|$)/i.test(voice.lang));
+  const voice = voices.find(option => option.localService && option.lang === "en-US")
+    || voices.find(option => option.localService)
+    || voices.find(option => option.lang === "en-US")
+    || voices[0];
+  utterance.lang = voice?.lang || "en-US";
+  if (voice) utterance.voice = voice;
+  utterance.rate = 0.9;
+  speech.speak(utterance);
+}
+
+function verbSpeech(word, form) {
+  // The written forms of “read” are identical, but their sounds differ.
+  if (word === "read") return form === "base" ? "reed" : "red";
+  if (word === "close" && form === "base") return "cloze";
+  return word;
+}
+
+if (speech) {
+  speech.getVoices();
+  voiceButton.setAttribute("aria-label", "English pronunciation");
+  voiceButton.addEventListener("click", () => {
+    voiceEnabled = !voiceEnabled;
+    if (!voiceEnabled) speech.cancel();
+    voiceButton.setAttribute("aria-pressed", String(voiceEnabled));
+    voiceButton.textContent = voiceEnabled ? "VOICE ON" : "VOICE OFF";
+    if (game.running) $("shootInput").focus({preventScroll:true});
+    if (sprint.running) $("sprintInput").focus({preventScroll:true});
+  });
+} else {
+  voiceButton.disabled = true;
+  voiceButton.setAttribute("aria-pressed", "false");
+  voiceButton.title = "English pronunciation is unavailable in this browser";
+  voiceButton.textContent = "VOICE OFF";
+}
+
 function showVerb(verb) {
   if (!verb) return;
   $("verbType").textContent = `${verb.type.toUpperCase()} VERB`;
@@ -115,27 +242,53 @@ function showVerb(verb) {
 showVerb(verbs.find(v => v.base === "go"));
 
 let mode = "arcade";
-function changeMode(next) {
+const gameSections = {
+  arcade: {tab:$("arcadeTab"), panel:$("arcadeMode")},
+  typing: {tab:$("typingTab"), panel:$("typingMode")},
+  levels: {tab:$("levelsTab"), panel:$("levelsMode")}
+};
+function changeMode(next, focusInput = true) {
   if (mode === next) return;
+  speech?.cancel();
   if (mode === "arcade" && game.running) pauseGame();
   if (mode === "typing" && sprint.running) pauseSprint();
   mode = next;
-  $("arcadeMode").hidden = next !== "arcade";
-  $("typingMode").hidden = next !== "typing";
-  for (const [name, button] of [["arcade","arcadeTab"],["typing","typingTab"]]) {
+  $("contentGrid").classList.toggle("show-levels", next === "levels");
+  $("learningColumn").hidden = next === "levels";
+  for (const [name, {tab, panel}] of Object.entries(gameSections)) {
     const active = name === next;
-    $(button).classList.toggle("active", active);
-    $(button).setAttribute("aria-selected", String(active));
+    panel.hidden = !active;
+    tab.classList.toggle("active", active);
+    tab.setAttribute("aria-selected", String(active));
+    tab.tabIndex = active ? 0 : -1;
   }
+  if (next === "levels") renderProgress();
   if (next === "arcade" && game.paused) showOverlay("MISSION PAUSED", "Welcome back, pilot.", "Your ships are waiting.", "RESUME MISSION");
   if (next === "arcade" && game.ships[0]) showVerb(game.ships[0].verb);
   if (next === "typing") {
     showVerb(sprint.verbSegments[0]?.verb || sprint.passageVerb);
-    $("sprintInput").focus({preventScroll:true});
+    if (focusInput) $("sprintInput").focus({preventScroll:true});
   }
 }
-$("arcadeTab").addEventListener("click", () => changeMode("arcade"));
-$("typingTab").addEventListener("click", () => changeMode("typing"));
+for (const [name, {tab}] of Object.entries(gameSections)) {
+  tab.addEventListener("click", () => changeMode(name));
+}
+$("gameTabs").addEventListener("keydown", event => {
+  const sections = Object.keys(gameSections);
+  const index = sections.indexOf(mode);
+  const destinations = {
+    ArrowLeft: (index + sections.length - 1) % sections.length,
+    ArrowRight: (index + 1) % sections.length,
+    Home: 0,
+    End: sections.length - 1
+  };
+  const destination = destinations[event.key];
+  if (destination === undefined) return;
+  event.preventDefault();
+  const next = sections[destination];
+  changeMode(next, false);
+  gameSections[next].tab.focus();
+});
 $("decoderToggle").addEventListener("click", event => {
   const open = $("decoder").classList.toggle("decoder-open");
   event.currentTarget.setAttribute("aria-expanded", String(open));
@@ -150,7 +303,7 @@ document.addEventListener("keydown", event => {
 $("soundButton").addEventListener("click", () => {
   audioEnabled = !audioEnabled;
   $("soundButton").querySelector("span").textContent = audioEnabled ? "ON" : "OFF";
-  $("soundButton").setAttribute("aria-label", audioEnabled ? "Disable sound" : "Enable sound");
+  $("soundButton").setAttribute("aria-label", audioEnabled ? "Disable sound effects" : "Enable sound effects");
   sound(750);
 });
 
@@ -179,6 +332,7 @@ function startGame() {
   if (game.paused) {
     game.paused = false;
   } else {
+    speech?.cancel();
     clearShips();
     Object.assign(game,{score:0,streak:0,hull:3,spawnElapsed:0,nextId:0});
     $("shootInput").value = "";
@@ -284,9 +438,11 @@ function fire(ship) {
   game.ships = game.ships.filter(s => s !== ship);
   game.streak++;
   game.score += 100 + Math.min(game.streak-1,9)*20;
+  recordCorrectWords(1);
   updateHud("TARGET DESTROYED");
   showVerb(ship.verb);
   sound(850,.13,"triangle");
+  speakWord(verbSpeech(ship.word,ship.form));
   $("shootInput").value = "";
   game.ships.forEach(target => target.el.classList.remove("targeted"));
   if (!game.ships.length) spawnShip();
@@ -311,24 +467,27 @@ $("shootInput").addEventListener("compositionend",updateTarget);
 $("difficultySelect").addEventListener("change",() => {if (game.running) game.spawnElapsed=0;});
 $("wordSetSelect").addEventListener("change",() => {
   if (!game.running && !game.paused) return;
+  speech?.cancel();
   $("shootInput").value = "";
   $("shootInput").classList.remove("bad-input");
   clearShips();
   spawnShip();
 });
 document.addEventListener("visibilitychange",() => {
+  if (document.hidden) speech?.cancel();
   if (document.hidden && game.running) pauseGame();
   if (!document.hidden && mode === "arcade" && game.paused) showOverlay("MISSION PAUSED", "Welcome back, pilot.", "Your ships are waiting.", "RESUME MISSION");
   if (document.hidden && sprint.running) pauseSprint();
 });
 
-const sprint = {running:false, paused:false, finished:false, duration:60, remaining:60, timer:null, startedAt:0, prompt:"", verbSegments:[], passageVerb:null, currentVerbBase:"", previousInput:"", keyStrokes:0, goodStrokes:0, completedCorrect:0, completedTyped:0, drill:0};
+const sprint = {running:false, paused:false, finished:false, duration:60, remaining:60, timer:null, startedAt:0, prompt:"", words:[], verbSegments:[], passageVerb:null, currentVerbBase:"", previousInput:"", keyStrokes:0, goodStrokes:0, completedCorrect:0, completedTyped:0, drill:0};
 function sprintPool() {
   const set = $("sprintSetSelect").value;
-  return set === "mixed" ? verbs : verbs.filter(v => v.type === set);
+  return set === "mixed" || set === "participle" ? verbs : verbs.filter(v => v.type === set);
 }
 function makePrompt() {
-  if ($("sprintSetSelect").value === "passage") {
+  const set = $("sprintSetSelect").value;
+  if (set === "passage") {
     sprint.verbSegments = [];
     const passage = passages[sprint.drill % passages.length];
     const related = verbs.find(v => [v.base,v.past,v.participle].some(form => !form.includes("/") && new RegExp(`\\b${form}\\b`,"i").test(passage)));
@@ -340,8 +499,9 @@ function makePrompt() {
   sprint.passageVerb = null;
   let offset = 0;
   sprint.verbSegments = pool.map(v => {
-    const text = `${v.base} ${v.past.replace("/", " or ")} ${v.participle.replace("/", " or ")}`;
-    const segment = {end:offset+text.length,verb:v,text};
+    const participle = v.participle.replace("/", " or ");
+    const text = set === "participle" ? participle : `${v.base} ${v.past.replace("/", " or ")} ${participle}`;
+    const segment = {start:offset,end:offset+text.length,verb:v,text};
     offset += text.length+1;
     return segment;
   });
@@ -349,6 +509,25 @@ function makePrompt() {
   if (mode === "typing") showVerb(pool[0]);
   return sprint.verbSegments.map(segment => segment.text).join(" ");
 }
+
+function processCompletedWords(typed) {
+  let earned = 0;
+  for (const word of sprint.words) {
+    const hasBoundary = word.end === sprint.prompt.length
+      ? typed.length === word.end
+      : typed[word.end] === " ";
+    const complete = hasBoundary && (word.start === 0 || typed[word.start - 1] === " ")
+      && typed.slice(word.start, word.end) === word.text;
+    if (complete && !word.complete) speakWord(word.pronunciation);
+    if (complete && !word.credited) {
+      word.credited = true;
+      earned++;
+    }
+    word.complete = complete;
+  }
+  recordCorrectWords(earned);
+}
+
 function renderPrompt() {
   const typed = $("sprintInput").value;
   const segment = sprint.verbSegments.find(item => typed.length <= item.end) || sprint.verbSegments.at(-1);
@@ -401,6 +580,21 @@ function updateSprintStats() {
 }
 function newSprintPrompt() {
   sprint.prompt = makePrompt();
+  const participlesOnly = $("sprintSetSelect").value === "participle";
+  sprint.words = Array.from(sprint.prompt.matchAll(/\S+/g), match => {
+    const text = match[0];
+    const start = match.index;
+    const segment = sprint.verbSegments.find(item => start >= item.start && start < item.end);
+    const form = segment && !participlesOnly && start === segment.start ? "base" : "participle";
+    return {
+      text,
+      start,
+      end: start + text.length,
+      pronunciation: segment ? verbSpeech(text,form) : text,
+      complete: false,
+      credited: false
+    };
+  });
   $("sprintInput").value = "";
   sprint.previousInput = "";
   $("sprintInput").maxLength = sprint.prompt.length;
@@ -409,6 +603,7 @@ function newSprintPrompt() {
 }
 function resetSprint() {
   clearInterval(sprint.timer);
+  if (mode === "typing") speech?.cancel();
   Object.assign(sprint,{running:false,paused:false,finished:false,duration:Number($("durationSelect").value),remaining:Number($("durationSelect").value),startedAt:0,completedCorrect:0,completedTyped:0,drill:0,currentVerbBase:"",previousInput:"",keyStrokes:0,goodStrokes:0});
   $("sprintInput").disabled = false;
   $("sprintResult").hidden = true;
@@ -450,8 +645,8 @@ function finishSprint() {
   $("sprintStage").classList.add("sprint-finished");
   sound(950,.2,"triangle");
 }
-$("sprintInput").addEventListener("input", () => {
-  if (sprint.finished) return;
+function handleSprintInput(event) {
+  if (sprint.finished || event.isComposing) return;
   const typed = $("sprintInput").value;
   let samePrefix = 0;
   while (samePrefix < typed.length && samePrefix < sprint.previousInput.length && typed[samePrefix] === sprint.previousInput[samePrefix]) samePrefix++;
@@ -461,6 +656,7 @@ $("sprintInput").addEventListener("input", () => {
   }
   sprint.previousInput = typed;
   if (!sprint.running && $("sprintInput").value.length) startSprint();
+  processCompletedWords(typed);
   renderPrompt();
   updateSprintStats();
   if ($("sprintInput").value === sprint.prompt) {
@@ -476,9 +672,12 @@ $("sprintInput").addEventListener("input", () => {
   } else {
     $("sprintFeedback").textContent = sprint.running ? "Keep going, pilot." : "Your timer begins on the first keystroke.";
   }
-});
+}
+$("sprintInput").addEventListener("input", handleSprintInput);
+$("sprintInput").addEventListener("compositionend", handleSprintInput);
 $("restartSprintButton").addEventListener("click",() => {resetSprint();$("sprintInput").focus();});
 $("againButton").addEventListener("click",() => {resetSprint();$("sprintInput").focus();});
 $("sprintSetSelect").addEventListener("change",resetSprint);
 $("durationSelect").addEventListener("change",resetSprint);
 resetSprint();
+renderProgress();
